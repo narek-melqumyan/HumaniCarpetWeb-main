@@ -1,0 +1,57 @@
+name: "CI/CD HumaniCarpetWeb"
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  terraform:
+    name: "Infrastructure Management"
+    runs-on: ubuntu-latest
+    outputs:
+      frontend_ip: ${{ steps.set-ip.outputs.FED_IP }}
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      AWS_REGION: "us-east-1" # Укажи свой регион
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: Terraform Init
+        run: terraform init
+
+      - name: Terraform Apply
+        run: terraform apply -auto-approve
+
+      - name: Get IPs for Next Job
+        id: set-ip
+        run: |
+          echo "FED_IP=$(terraform output -raw frontend_ip)" >> $GITHUB_OUTPUT
+
+  deploy-frontend:
+    name: "Deploy Frontend Content"
+    needs: terraform
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Copy Files to Frontend Server
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ needs.terraform.outputs.frontend_ip }}
+          username: ubuntu
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          # Копируем всё содержимое папки на веб-сервер
+          source: "./index.html,./assets,./css,./js"
+          target: "/var/www/html"
+
+  # Здесь можно добавить job для деплоя бэкенда, когда он будет готов
